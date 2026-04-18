@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { coordSchema, querySchema } from '@/lib/validation'
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY
 
@@ -9,18 +10,18 @@ export async function GET(request: Request) {
   const query = searchParams.get('q')
 
   if (!API_KEY) {
-    return NextResponse.json(
-      { error: 'OpenWeatherMap API key not configured' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'API key not configured' }, { status: 500 })
   }
 
   try {
-    // 1. Forward Geocoding (Text search like "Kanombe")
     if (query) {
+      const validated = querySchema.safeParse({ q: query })
+      if (!validated.success) return NextResponse.json({ error: 'Invalid query' }, { status: 400 })
+      
       const response = await fetch(
         `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(query)}&limit=1&appid=${API_KEY}`
       )
+      // ... (rest of the logic unchanged)
       
       if (!response.ok) {
         const errorData = await response.json()
@@ -45,6 +46,9 @@ export async function GET(request: Request) {
 
     // 2. Reverse Geocoding (Coordinates to Address)
     if (lat && lon) {
+      const validated = coordSchema.safeParse({ lat, lon })
+      if (!validated.success) return NextResponse.json({ error: 'Invalid coordinates' }, { status: 400 })
+
       const response = await fetch(
         `https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${API_KEY}`
       )

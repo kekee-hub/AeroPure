@@ -12,22 +12,16 @@ export async function GET(request: Request) {
   }
 
   try {
-    // Request up to 3 alternative walking routes
+    // Using Public OSRM (100% Free, No Token Required)
     const response = await fetch(
       `https://router.project-osrm.org/route/v1/walking/${startLon},${startLat};${endLon},${endLat}?overview=full&geometries=geojson&alternatives=true`
     )
 
-    if (!response.ok) {
-      throw new Error('OSRM routing failed')
-    }
+    if (!response.ok) throw new Error('OSRM routing failed')
 
     const data = await response.json()
-
-    if (!data.routes || data.routes.length === 0) {
-      return NextResponse.json({ error: 'No route found' }, { status: 404 })
-    }
-
-    // Map all returned routes to our format
+    
+    // Map OSRM routes to our format
     const processedRoutes = data.routes.map((route: any) => ({
       distance: (route.distance / 1000).toFixed(1),
       duration: Math.round(route.duration / 60),
@@ -36,7 +30,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ routes: processedRoutes })
   } catch (error) {
-    console.error('Routing API error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    console.error('Routing error:', error)
+    return NextResponse.json({ error: 'Routing failed' }, { status: 500 })
   }
 }

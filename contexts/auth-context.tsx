@@ -1,7 +1,9 @@
 'use client'
 
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
+import { supabase } from '@/lib/supabase'
 import type { User, UserProfile, HealthCondition, Language } from '@/types'
+import { Session } from '@supabase/supabase-js'
 
 interface AuthContextType {
   user: User | null
@@ -25,17 +27,10 @@ const DEFAULT_HEALTH_CONDITIONS: HealthCondition[] = [
 ]
 
 const LANGUAGES: { id: Language; name: string }[] = [
-  { id: 'en', name: 'English' },
-  { id: 'rw', name: 'Kinyarwanda' },
-  { id: 'fr', name: 'Français' },
-  { id: 'es', name: 'Español' },
-  { id: 'zh', name: '中文' },
-  { id: 'ar', name: 'العربية' },
-  { id: 'pt', name: 'Português' },
-  { id: 'bn', name: 'বাংলা' },
-  { id: 'ru', name: 'Русский' },
-  { id: 'ja', name: '日本語' },
-  { id: 'hi', name: 'हिन्दी' },
+  { id: 'en', name: 'English' }, { id: 'rw', name: 'Kinyarwanda' }, { id: 'fr', name: 'Français' },
+  { id: 'es', name: 'Español' }, { id: 'zh', name: '中文' }, { id: 'ar', name: 'العربية' },
+  { id: 'pt', name: 'Português' }, { id: 'bn', name: 'বাংলা' }, { id: 'ru', name: 'Русский' },
+  { id: 'ja', name: '日本語' }, { id: 'hi', name: 'हिन्दी' },
 ]
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -43,87 +38,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
+  const isDemoMode = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('your-project')
+
   useEffect(() => {
-    const storedUser = localStorage.getItem('airguard_user')
-    const storedProfile = localStorage.getItem('airguard_profile')
-    
-    if (storedUser) {
-      setUser(JSON.parse(storedUser))
+    if (isDemoMode) {
+      const savedUser = localStorage.getItem('demo_user')
+      if (savedUser) {
+        const u = JSON.parse(savedUser)
+        setUser(u)
+        setProfile({
+          id: u.id, userId: u.id, fullName: u.name, healthConditions: [],
+          notificationsEnabled: true, language: 'en'
+        })
+      }
+      setIsLoading(false)
+      return
     }
-    if (storedProfile) {
-      setProfile(JSON.parse(storedProfile))
+
+    supabase.auth.getSession().then(({ data: { session } }) => handleSession(session))
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => handleSession(session))
+    return () => subscription.unsubscribe()
+  }, [isDemoMode])
+
+  const handleSession = (session: Session | null) => {
+    if (session?.user) {
+      const u = {
+        id: session.user.id,
+        email: session.user.email!,
+        name: session.user.user_metadata.full_name || session.user.email!.split('@')[0],
+        createdAt: new Date(session.user.created_at),
+      }
+      setUser(u)
+      setProfile({
+        id: u.id, userId: u.id, fullName: u.name, healthConditions: [],
+        notificationsEnabled: true, language: 'en'
+      })
+    } else {
+      setUser(null)
+      setProfile(null)
     }
     setIsLoading(false)
-  }, [])
+  }
 
   const login = async (email: string, password: string): Promise<boolean> => {
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    if (email && password.length >= 6) {
-      const newUser: User = {
-        id: crypto.randomUUID(),
-        email,
-        name: email.split('@')[0],
-        createdAt: new Date(),
-      }
-      const existingProfile = localStorage.getItem('airguard_profile')
-      const newProfile: UserProfile = existingProfile 
-        ? JSON.parse(existingProfile)
-        : {
-            id: crypto.randomUUID(),
-            userId: newUser.id,
-            fullName: newUser.name,
-            healthConditions: [],
-            notificationsEnabled: true,
-            language: 'en',
-          }
-      setUser(newUser)
-      setProfile(newProfile)
-      localStorage.setItem('airguard_user', JSON.stringify(newUser))
-      localStorage.setItem('airguard_profile', JSON.stringify(newProfile))
+    if (isDemoMode) {
+      const demoUser = { id: 'demo-123', email, name: email.split('@')[0], createdAt: new Date() }
+      setUser(demoUser)
+      setProfile({
+        id: 'demo-123', userId: 'demo-123', fullName: demoUser.name,
+        healthConditions: [], notificationsEnabled: true, language: 'en'
+      })
+      localStorage.setItem('demo_user', JSON.stringify(demoUser))
       return true
     }
-    return false
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    return !error
   }
 
   const signup = async (email: string, password: string, name: string): Promise<boolean> => {
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    if (email && password.length >= 6 && name) {
-      const newUser: User = {
-        id: crypto.randomUUID(),
-        email,
-        name,
-        createdAt: new Date(),
-      }
-      const newProfile: UserProfile = {
-        id: crypto.randomUUID(),
-        userId: newUser.id,
-        fullName: name,
-        healthConditions: [],
-        notificationsEnabled: true,
-        language: 'en',
-      }
-      setUser(newUser)
-      setProfile(newProfile)
-      localStorage.setItem('airguard_user', JSON.stringify(newUser))
-      localStorage.setItem('airguard_profile', JSON.stringify(newProfile))
-      return true
-    }
-    return false
+    if (isDemoMode) return login(email, password)
+    const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } })
+    return !error
   }
 
-  const logout = () => {
-    setUser(null)
-    setProfile(null)
-    localStorage.removeItem('airguard_user')
-    localStorage.removeItem('airguard_profile')
+  const logout = async () => {
+    if (isDemoMode) {
+      setUser(null)
+      setProfile(null)
+      localStorage.removeItem('demo_user')
+      return
+    }
+    await supabase.auth.signOut()
   }
 
   const updateProfile = (updates: Partial<UserProfile>) => {
-    if (profile) {
-      const updatedProfile = { ...profile, ...updates }
-      setProfile(updatedProfile)
-      localStorage.setItem('airguard_profile', JSON.stringify(updatedProfile))
-    }
+    if (profile) setProfile({ ...profile, ...updates })
   }
 
   return (
@@ -135,9 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext)
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
+  if (context === undefined) throw new Error('useAuth must be used within an AuthProvider')
   return context
 }
 
